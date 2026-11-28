@@ -8,6 +8,8 @@ import {
   sendDiscord
 } from "../../core/discord.mjs";
 import { redeemAllUids } from "../redeem/redeem-service.mjs";
+import { extractGiftCodes, isRollingAnnouncement } from "./gift-code-parser.mjs";
+import { initialDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed } from "./daily-announcement.mjs";
 
 const { DISCORD_TOKEN, DISCORD_WEBHOOK } = env;
 const MANUAL_CODE = process.env.MANUAL_CODE;
@@ -18,7 +20,7 @@ const CHANNEL_IDS = [
 ];
 
 const STATE_FILE = "last_message_id.txt";
-const MAX_PROCESSED_CODES = 100;
+const MAX_PROCESSED_CODES = 1000;
 
 const discordHeaders = {
   Authorization: DISCORD_TOKEN,
@@ -28,7 +30,9 @@ const discordHeaders = {
 function createEmptyState() {
   return {
     channels: {},
-    processedCodes: {}
+    processedCodes: {},
+    dailyAnnouncements: initialDailyAnnouncements(),
+    rollingBootstrapChannels: {}
   };
 }
 
@@ -46,7 +50,9 @@ function loadState() {
     if (!parsed.channels) {
       return {
         channels: { ...parsed },
-        processedCodes: {}
+        processedCodes: {},
+        dailyAnnouncements: initialDailyAnnouncements(),
+        rollingBootstrapChannels: {}
       };
     }
 
@@ -58,7 +64,13 @@ function loadState() {
       processedCodes:
         parsed.processedCodes && typeof parsed.processedCodes === "object"
           ? parsed.processedCodes
-          : {}
+          : {},
+      dailyAnnouncements: {
+        ...initialDailyAnnouncements(),
+        ...(parsed.dailyAnnouncements && typeof parsed.dailyAnnouncements === "object"
+          ? parsed.dailyAnnouncements : {})
+      },
+      rollingBootstrapChannels: parsed.rollingBootstrapChannels || {}
     };
   } catch (error) {
     console.warn(`讀取 ${STATE_FILE} 失敗，使用空狀態: ${error.message}`);
@@ -77,7 +89,9 @@ function pruneProcessedCodes(processedCodes) {
 function saveState(state) {
   const safeState = {
     channels: state.channels || {},
-    processedCodes: pruneProcessedCodes(state.processedCodes || {})
+    processedCodes: pruneProcessedCodes(state.processedCodes || {}),
+    dailyAnnouncements: state.dailyAnnouncements || initialDailyAnnouncements(),
+    rollingBootstrapChannels: state.rollingBootstrapChannels || {}
   };
 
   writeFileSync(STATE_FILE, `${JSON.stringify(safeState, null, 2)}\n`);
@@ -85,18 +99,6 @@ function saveState(state) {
 
 function normalizeCode(code) {
   return String(code || "").trim();
-}
-
-function extractGiftCode(content) {
-  const backtickMatch = content.match(/`([A-Za-z0-9]{6,20})`/);
-  const labelMatch = content.match(/(?:giftcode|redeem\s*code)[^\n]*\n+([A-Za-z0-9]{6,20})/i);
-  const blockMatch = content.match(/^([A-Za-z0-9]{6,20})$/m);
-
-  const code = backtickMatch?.[1] || labelMatch?.[1] || blockMatch?.[1];
-  if (!code) return null;
-
-  const hasCodeKeyword = /code|gift|redeem/i.test(content);
-  return hasCodeKeyword ? normalizeCode(code) : null;
 }
 
 async function sendNotification(content) {
@@ -134,81 +136,80 @@ async function fetchChannelMessages(channelId, params) {
   );
 }
 
-async function initializeChannels(state, metrics) {
-  let initializedAny = false;
-
-  for (const channelId of CHANNEL_IDS) {
-    if (state.channels[channelId]) continue;
-
-    try {
-      const messages = await fetchChannelMessages(
-        channelId,
-        new URLSearchParams({ limit: "1" })
-      );
-
-      metrics.channelsScanned += 1;
-
-      if (messages.length) {
-        state.channels[channelId] = messages[0].id;
-        console.log(`頻道 ${channelId} 初始化完成`);
-        initializedAny = true;
+async function checkDailyAnnouncements(state, metrics) {
+  const codesByMessage = {};
+  for (const [messageId, announcement] of Object.entries(state.dailyAnnouncements)) {
+    if (!shouldCheckAnnouncement(announcement)) continue;
+    const channels = announcement.channelId
+      ? [announcement.channelId, ...CHANNEL_IDS.filter(id => id !== announcement.channelId)]
+      : CHANNEL_IDS;
+    for (const channelId of channels) {
+      try {
+        const msg = await fetchDiscordJson(
+          `https://discord.com/api/v10/channels/${channelId}/messages/${messageId}`,
+          { headers: discordHeaders }
+        );
+        announcement.channelId = channelId;
+        metrics.messagesChecked += 1;
+        const codes = extractGiftCodes(msg.content || "");
+        metrics.codesFound += codes.length;
+        codesByMessage[messageId] = codes;
+        break;
+      } catch (error) {
+        if (error instanceof DiscordApiError && error.status === 404) continue;
+        throw error;
       }
-    } catch (error) {
-      throw error;
     }
+    if (!codesByMessage[messageId]) console.warn(`Daily announcement ${messageId} was not found in the monitored channels`);
   }
-
-  return initializedAny;
+  return codesByMessage;
 }
 
 async function checkDiscordChannels(state, metrics) {
   const foundCodes = [];
   const pendingChannelIds = {};
-
+  const dailyCodesByMessage = {};
   for (const channelId of CHANNEL_IDS) {
     const lastId = state.channels[channelId];
-    const params = new URLSearchParams({ limit: "10" });
-    if (lastId) params.append("after", lastId);
-
-    let messages;
     try {
-      messages = await fetchChannelMessages(channelId, params);
+      const params = new URLSearchParams({ limit: "100" });
+      const bootstrap = !state.rollingBootstrapChannels[channelId];
+      if (lastId && !bootstrap) params.set("after", lastId);
+      const messages = await fetchChannelMessages(channelId, params);
       metrics.channelsScanned += 1;
+      state.rollingBootstrapChannels[channelId] = true;
+      if (!messages.length) continue;
+      const newest = messages.reduce((max, msg) =>
+        !max || BigInt(msg.id) > BigInt(max) ? msg.id : max, lastId);
+      pendingChannelIds[channelId] = newest;
+      for (const msg of messages) {
+        metrics.messagesChecked += 1;
+        const content = msg.content || "";
+        const rolling = isRollingAnnouncement(content);
+        if (rolling && !state.dailyAnnouncements[msg.id]) {
+          state.dailyAnnouncements[msg.id] = {
+            messageId: msg.id, channelId, completedOn: null,
+            expiresAt: new Date(new Date(msg.timestamp || Date.now()).getTime() + 35 * 86400000).toISOString()
+          };
+        }
+        if (rolling) state.dailyAnnouncements[msg.id].channelId = channelId;
+        // A new installation ignores historical one-off posts but enrolls rolling announcements.
+        if ((!lastId || BigInt(msg.id) <= BigInt(lastId)) && !rolling) continue;
+        const codes = extractGiftCodes(content);
+        if (rolling && shouldCheckAnnouncement(state.dailyAnnouncements[msg.id])) dailyCodesByMessage[msg.id] = codes;
+        if (rolling && !shouldCheckAnnouncement(state.dailyAnnouncements[msg.id])) continue;
+        for (const code of codes) {
+          metrics.codesFound += 1;
+          foundCodes.push(code);
+        }
+      }
     } catch (error) {
       metrics.discordErrors += 1;
-      console.error(`頻道 ${channelId} 讀取失敗: ${describeDiscordError(error)}`);
-
-      if (
-        error instanceof DiscordApiError &&
-        ["DISCORD_UNAUTHORIZED", "DISCORD_FORBIDDEN"].includes(error.code)
-      ) {
-        throw error;
-      }
-
-      continue;
+      console.error(`Failed to read channel ${channelId}: ${describeDiscordError(error)}`);
+      if (error instanceof DiscordApiError && ["DISCORD_UNAUTHORIZED", "DISCORD_FORBIDDEN"].includes(error.code)) throw error;
     }
-
-    if (!messages.length) continue;
-
-    messages.sort((a, b) => (BigInt(a.id) > BigInt(b.id) ? 1 : -1));
-    metrics.messagesChecked += messages.length;
-
-    for (const msg of messages) {
-      console.log("原始消息:", JSON.stringify(msg.content));
-
-      const code = extractGiftCode(msg.content || "");
-      if (!code) continue;
-
-      metrics.codesFound += 1;
-      console.log(`頻道 ${channelId} 發現兌換碼: ${code}`);
-      foundCodes.push(code);
-    }
-
-    // 只有本頻道請求與解析都成功後，才準備推進游標。
-    pendingChannelIds[channelId] = messages[messages.length - 1].id;
   }
-
-  return { foundCodes, pendingChannelIds };
+  return { foundCodes, pendingChannelIds, dailyCodesByMessage };
 }
 
 function getManualCodes() {
@@ -285,6 +286,7 @@ async function main() {
   const metrics = createMetrics();
   const state = loadState();
   let pendingChannelIds = {};
+  let dailyCodesByMessage = {};
 
   try {
     if (!DISCORD_TOKEN && !MANUAL_CODE) {
@@ -300,15 +302,10 @@ async function main() {
     } else {
       console.log("檢查 Discord 頻道...");
 
-      const initializedAny = await initializeChannels(state, metrics);
-      if (initializedAny) {
-        saveState(state);
-        console.log("初始化完成，下次運行開始監聽新消息");
-        return;
-      }
-
+      dailyCodesByMessage = await checkDailyAnnouncements(state, metrics);
       const scanResult = await checkDiscordChannels(state, metrics);
-      codes = scanResult.foundCodes;
+      Object.assign(dailyCodesByMessage, scanResult.dailyCodesByMessage);
+      codes = [...Object.values(dailyCodesByMessage).flat(), ...scanResult.foundCodes];
       pendingChannelIds = scanResult.pendingChannelIds;
     }
 
@@ -318,6 +315,7 @@ async function main() {
     if (!codes.length) {
       console.log("沒有新的 code");
       state.channels = { ...state.channels, ...pendingChannelIds };
+      completeAnnouncementsIfProcessed(state, dailyCodesByMessage);
       saveState(state);
       return;
     }
