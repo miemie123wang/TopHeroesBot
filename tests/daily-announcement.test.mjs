@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { KNOWN_DAILY_MESSAGE_ID, initialDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed, findTargetMessage } from '../features/monitor/daily-announcement.mjs';
+import { KNOWN_DAILY_MESSAGE_ID, KNOWN_DAILY_CHANNEL_ID, initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed, findTargetMessage } from '../features/monitor/daily-announcement.mjs';
 
 const today = new Date('2026-11-28T15:00:00Z');
 const tomorrow = new Date('2026-11-29T15:00:00Z');
 const state = { dailyAnnouncements: initialDailyAnnouncements(), processedCodes: {} };
+assert.equal(state.dailyAnnouncements[KNOWN_DAILY_MESSAGE_ID].channelId, KNOWN_DAILY_CHANNEL_ID);
+assert.equal(restoreDailyAnnouncements({ [KNOWN_DAILY_MESSAGE_ID]: { channelId: null, completedOn: '2026-11-27' } })[KNOWN_DAILY_MESSAGE_ID].channelId, KNOWN_DAILY_CHANNEL_ID);
 state.dailyAnnouncements.other = { messageId: 'other', channelId: 'second', completedOn: null };
 assert.equal(shouldCheckAnnouncement(state.dailyAnnouncements[KNOWN_DAILY_MESSAGE_ID], today), true);
 assert.equal(shouldCheckAnnouncement(state.dailyAnnouncements.other, today), true);

@@ -9,7 +9,7 @@ import {
 } from "../../core/discord.mjs";
 import { redeemAllUids } from "../redeem/redeem-service.mjs";
 import { extractGiftCodes, isRollingAnnouncement } from "./gift-code-parser.mjs";
-import { initialDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed, findTargetMessage } from "./daily-announcement.mjs";
+import { initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed, findTargetMessage } from "./daily-announcement.mjs";
 
 const { DISCORD_TOKEN, DISCORD_WEBHOOK } = env;
 const MANUAL_CODE = process.env.MANUAL_CODE;
@@ -65,11 +65,10 @@ function loadState() {
         parsed.processedCodes && typeof parsed.processedCodes === "object"
           ? parsed.processedCodes
           : {},
-      dailyAnnouncements: {
-        ...initialDailyAnnouncements(),
-        ...(parsed.dailyAnnouncements && typeof parsed.dailyAnnouncements === "object"
-          ? parsed.dailyAnnouncements : {})
-      },
+      dailyAnnouncements: restoreDailyAnnouncements(
+        parsed.dailyAnnouncements && typeof parsed.dailyAnnouncements === "object"
+          ? parsed.dailyAnnouncements : {}
+      ),
       rollingBootstrapChannels: parsed.rollingBootstrapChannels || {}
     };
   } catch (error) {
@@ -140,28 +139,31 @@ async function checkDailyAnnouncements(state, metrics) {
   const codesByMessage = {};
   for (const [messageId, announcement] of Object.entries(state.dailyAnnouncements)) {
     if (!shouldCheckAnnouncement(announcement)) continue;
-    const channels = announcement.channelId
-      ? [announcement.channelId, ...CHANNEL_IDS.filter(id => id !== announcement.channelId)]
-      : CHANNEL_IDS;
-    for (const channelId of channels) {
-      try {
-        const nearby = await fetchChannelMessages(
-          channelId, new URLSearchParams({ limit: "5", around: messageId })
-        );
-        const msg = findTargetMessage(nearby, messageId);
-        if (!msg) continue;
-        announcement.channelId = channelId;
-        metrics.messagesChecked += 1;
-        const codes = extractGiftCodes(msg.content || "");
-        metrics.codesFound += codes.length;
-        codesByMessage[messageId] = codes;
-        break;
-      } catch (error) {
-        if (error instanceof DiscordApiError && [403, 404].includes(error.status)) continue;
-        throw error;
-      }
+    const channelId = announcement.channelId;
+    if (!CHANNEL_IDS.includes(channelId)) {
+      console.warn(`Daily announcement ${messageId} has no monitored channel ID`);
+      continue;
     }
-    if (!codesByMessage[messageId]) console.warn(`Daily announcement ${messageId} was not found in the monitored channels`);
+    try {
+      const nearby = await fetchChannelMessages(
+        channelId, new URLSearchParams({ limit: "5", around: messageId })
+      );
+      const msg = findTargetMessage(nearby, messageId);
+      if (!msg) {
+        console.warn(`Daily announcement ${messageId} was not found in channel ${channelId}`);
+        continue;
+      }
+      metrics.messagesChecked += 1;
+      const codes = extractGiftCodes(msg.content || "");
+      metrics.codesFound += codes.length;
+      codesByMessage[messageId] = codes;
+    } catch (error) {
+      if (error instanceof DiscordApiError && [403, 404].includes(error.status)) {
+        console.warn(`Cannot read daily announcement ${messageId} in channel ${channelId}: ${describeDiscordError(error)}`);
+        continue;
+      }
+      throw error;
+    }
   }
   return codesByMessage;
 }
