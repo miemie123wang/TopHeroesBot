@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { KNOWN_DAILY_MESSAGE_ID, KNOWN_DAILY_CHANNEL_ID, initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed, findTargetMessage } from '../features/monitor/daily-announcement.mjs';
+import { KNOWN_DAILY_MESSAGE_ID, KNOWN_DAILY_CHANNEL_ID, initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed, findTargetMessage, scanAnnouncementUpdate, acknowledgeProcessedCode } from '../features/monitor/daily-announcement.mjs';
 
 const today = new Date('2026-11-28T15:00:00Z');
 const tomorrow = new Date('2026-11-29T15:00:00Z');
@@ -18,4 +18,17 @@ assert.equal(shouldCheckAnnouncement(state.dailyAnnouncements.other, today), tru
 assert.equal(shouldCheckAnnouncement(state.dailyAnnouncements[KNOWN_DAILY_MESSAGE_ID], tomorrow), true);
 assert.equal(findTargetMessage([{ id: 'neighbor' }, { id: KNOWN_DAILY_MESSAGE_ID }], KNOWN_DAILY_MESSAGE_ID)?.id, KNOWN_DAILY_MESSAGE_ID);
 assert.equal(findTargetMessage([{ id: 'neighbor' }], KNOWN_DAILY_MESSAGE_ID), undefined);
+
+const oldAnnouncement = { messageId: 'old', channelId: 'first' };
+const initialMessage = { timestamp: '2026-11-21T12:00:00Z', edited_timestamp: '2026-11-27T12:00:00Z', content: 'Daily Gift Codes\n\`OLDCODE1\`' };
+assert.deepEqual(scanAnnouncementUpdate(oldAnnouncement, initialMessage), []);
+assert.deepEqual(oldAnnouncement.observedCodes, ['OLDCODE1']);
+assert.deepEqual(scanAnnouncementUpdate(oldAnnouncement, initialMessage), []);
+const editedMessage = { ...initialMessage, edited_timestamp: '2026-11-28T12:00:00Z', content: 'Daily Gift Codes\n\`OLDCODE1\`\n\`NEWCODE2\`' };
+assert.deepEqual(scanAnnouncementUpdate(oldAnnouncement, editedMessage), ['NEWCODE2']);
+assert.deepEqual(scanAnnouncementUpdate(oldAnnouncement, editedMessage), ['NEWCODE2']);
+const pendingState = { dailyAnnouncements: { old: oldAnnouncement } };
+acknowledgeProcessedCode(pendingState, 'NEWCODE2');
+assert.deepEqual(oldAnnouncement.pendingCodes, []);
+assert.deepEqual(scanAnnouncementUpdate(oldAnnouncement, editedMessage), []);
 console.log('daily-announcement tests passed');

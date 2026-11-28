@@ -1,3 +1,5 @@
+import { extractGiftCodes } from "./gift-code-parser.mjs";
+
 export const KNOWN_DAILY_MESSAGE_ID = "1574605667296092202";
 export const KNOWN_DAILY_CHANNEL_ID = "1343771733173473311";
 export const KNOWN_DAILY_EXPIRY = "2026-12-03T00:00:00Z";
@@ -41,7 +43,7 @@ export function completeAnnouncementsIfProcessed(state, codesByMessage, date = n
   const today = todayKey(date);
   for (const [messageId, codes] of Object.entries(codesByMessage)) {
     const announcement = state.dailyAnnouncements[messageId];
-    if (!announcement || !codes.some(code => {
+    if (!announcement || announcement.pendingCodes?.length || !codes.some(code => {
       const processedAt = state.processedCodes[code]?.processedAt;
       return processedAt && Number.isFinite(Date.parse(processedAt)) &&
         todayKey(new Date(processedAt)) === today;
@@ -54,4 +56,29 @@ export function findTargetMessage(messages, messageId) {
   return Array.isArray(messages)
     ? messages.find(message => String(message.id) === String(messageId))
     : undefined;
+}
+
+// An existing announcement without a snapshot is baselined, never backfilled.
+// Fresh announcements are created with observedCodes: [] so their first code is new.
+export function scanAnnouncementUpdate(announcement, message) {
+  const stamp = message.edited_timestamp || message.timestamp || null;
+  if (Array.isArray(announcement.observedCodes) && announcement.lastEditedTimestamp === stamp) {
+    return announcement.pendingCodes || [];
+  }
+  const currentCodes = extractGiftCodes(message.content || "");
+  const firstObservation = !Array.isArray(announcement.observedCodes);
+  const previous = new Set(announcement.observedCodes || []);
+  const added = firstObservation ? [] : currentCodes.filter(code => !previous.has(code));
+  announcement.observedCodes = currentCodes;
+  announcement.lastEditedTimestamp = stamp;
+  announcement.pendingCodes = [...new Set([...(announcement.pendingCodes || []), ...added])];
+  return announcement.pendingCodes;
+}
+
+export function acknowledgeProcessedCode(state, code) {
+  for (const announcement of Object.values(state.dailyAnnouncements)) {
+    if (Array.isArray(announcement.pendingCodes)) {
+      announcement.pendingCodes = announcement.pendingCodes.filter(item => item !== code);
+    }
+  }
 }

@@ -9,7 +9,7 @@ import {
 } from "../../core/discord.mjs";
 import { redeemAllUids } from "../redeem/redeem-service.mjs";
 import { extractGiftCodes, isRollingAnnouncement } from "./gift-code-parser.mjs";
-import { initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed, findTargetMessage } from "./daily-announcement.mjs";
+import { initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed, findTargetMessage, scanAnnouncementUpdate, acknowledgeProcessedCode } from "./daily-announcement.mjs";
 
 const { DISCORD_TOKEN, DISCORD_WEBHOOK } = env;
 const MANUAL_CODE = process.env.MANUAL_CODE;
@@ -154,8 +154,8 @@ async function checkDailyAnnouncements(state, metrics) {
         continue;
       }
       metrics.messagesChecked += 1;
-      const codes = extractGiftCodes(msg.content || "");
-      metrics.codesFound += codes.filter(code => !state.processedCodes[code]).length;
+      const codes = scanAnnouncementUpdate(announcement, msg).filter(code => !state.processedCodes[code]);
+      metrics.codesFound += codes.length;
       codesByMessage[messageId] = codes;
     } catch (error) {
       if (error instanceof DiscordApiError && [403, 404].includes(error.status)) {
@@ -190,17 +190,21 @@ async function checkDiscordChannels(state, metrics) {
         const content = msg.content || "";
         const rolling = isRollingAnnouncement(content);
         if (rolling && !state.dailyAnnouncements[msg.id]) {
+          const fresh = lastId && BigInt(msg.id) > BigInt(lastId);
           state.dailyAnnouncements[msg.id] = {
             messageId: msg.id, channelId, completedOn: null,
-            expiresAt: new Date(new Date(msg.timestamp || Date.now()).getTime() + 35 * 86400000).toISOString()
+            expiresAt: new Date(new Date(msg.timestamp || Date.now()).getTime() + 35 * 86400000).toISOString(),
+            ...(fresh ? { observedCodes: [], lastEditedTimestamp: null, pendingCodes: [] } : {})
           };
         }
         if (rolling) state.dailyAnnouncements[msg.id].channelId = channelId;
         // A new installation ignores historical one-off posts but enrolls rolling announcements.
         if ((!lastId || BigInt(msg.id) <= BigInt(lastId)) && !rolling) continue;
-        const codes = extractGiftCodes(content);
-        if (rolling && shouldCheckAnnouncement(state.dailyAnnouncements[msg.id])) dailyCodesByMessage[msg.id] = codes;
         if (rolling && !shouldCheckAnnouncement(state.dailyAnnouncements[msg.id])) continue;
+        const codes = rolling
+          ? scanAnnouncementUpdate(state.dailyAnnouncements[msg.id], msg)
+          : extractGiftCodes(content);
+        if (rolling) dailyCodesByMessage[msg.id] = codes;
         for (const code of codes) {
           if (state.processedCodes[code]) continue;
           metrics.codesFound += 1;
