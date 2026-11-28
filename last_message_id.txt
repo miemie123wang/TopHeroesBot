@@ -4,6 +4,12 @@
     "1112595962515427338": "1576207027313836143"
   },
   "processedCodes": {
+    "GB17484B8A": {
+      "processedAt": "2026-11-28T21:53:28.455Z",
+      "status": "completed",
+      "success": 0,
+      "failed": 27
+    },
     "GB2C76CC1D5E": {
       "processedAt": "2026-11-28T02:32:49.071Z",
       "status": "completed",
@@ -604,5 +610,41 @@
       "success": 26,
       "failed": 1
     }
+  },
+  "dailyAnnouncements": {
+    "1574605667296092202": {
+      "messageId": "1574605667296092202",
+      "channelId": "1343771733173473311",
+      "completedOn": null,
+      "expiresAt": "2026-12-03T00:00:00Z"
+    },
+    "1559049598494974002": {
+      "messageId": "1559049598494974002",
+      "channelId": "1343771733173473311",
+      "completedOn": null,
+      "expiresAt": "2026-11-16T03:46:30.022Z"
+    },
+    "1547064191582601258": {
+      "messageId": "1547064191582601258",
+      "channelId": "1343771733173473311",
+      "completedOn": null,
+      "expiresAt": "2026-10-14T02:00:46.336Z"
+    },
+    "1528945889689866330": {
+      "messageId": "1528945889689866330",
+      "channelId": "1343771733173473311",
+      "completedOn": null,
+      "expiresAt": "2026-08-25T02:05:06.543Z"
+    },
+    "1523876514972696657": {
+      "messageId": "1523876514972696657",
+      "channelId": "1343771733173473311",
+      "completedOn": null,
+      "expiresAt": "2026-08-11T02:21:13.426Z"
+    }
+  },
+  "rollingBootstrapChannels": {
+    "1343771733173473311": true,
+    "1112595962515427338": true
   }
 }
