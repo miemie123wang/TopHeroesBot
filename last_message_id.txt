@@ -616,17 +616,8 @@
       "messageId": "1574605667296092202",
       "channelId": "1343771733173473311",
       "completedOn": null,
-      "expiresAt": "2026-12-03T00:00:00Z",
-      "observedCodes": [
-        "GB860B67A42",
-        "GB17484B8A",
-        "GBC4A8CB851",
-        "GB5D00345CA",
-        "GBCA58D57A",
-        "GB783F4166"
-      ],
-      "lastEditedTimestamp": "2026-11-28T02:05:57.975000+00:00",
-      "pendingCodes": []
+      "lastReadCode": "GB783F4166",
+      "expiresAt": "2026-12-03T00:00:00Z"
     },
     "1559049598494974002": {
       "messageId": "1559049598494974002",
