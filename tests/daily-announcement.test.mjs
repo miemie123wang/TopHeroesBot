@@ -1,34 +1,40 @@
 import assert from 'node:assert/strict';
-import { KNOWN_DAILY_MESSAGE_ID, KNOWN_DAILY_CHANNEL_ID, initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed, findTargetMessage, scanAnnouncementUpdate, acknowledgeProcessedCode } from '../features/monitor/daily-announcement.mjs';
+import {
+  KNOWN_DAILY_MESSAGE_ID, KNOWN_DAILY_CHANNEL_ID, initialDailyAnnouncements,
+  restoreDailyAnnouncements, shouldCheckAnnouncement, findTargetMessage,
+  latestDailyCode, markDailyCodeRead, notePreviouslyProcessedCode
+} from '../features/monitor/daily-announcement.mjs';
 
 const today = new Date('2026-11-28T15:00:00Z');
 const tomorrow = new Date('2026-11-29T15:00:00Z');
-const state = { dailyAnnouncements: initialDailyAnnouncements(), processedCodes: {} };
-assert.equal(state.dailyAnnouncements[KNOWN_DAILY_MESSAGE_ID].channelId, KNOWN_DAILY_CHANNEL_ID);
-assert.equal(restoreDailyAnnouncements({ [KNOWN_DAILY_MESSAGE_ID]: { channelId: null, completedOn: '2026-11-27' } })[KNOWN_DAILY_MESSAGE_ID].channelId, KNOWN_DAILY_CHANNEL_ID);
-state.dailyAnnouncements.other = { messageId: 'other', channelId: 'second', completedOn: null };
-assert.equal(shouldCheckAnnouncement(state.dailyAnnouncements[KNOWN_DAILY_MESSAGE_ID], today), true);
-assert.equal(shouldCheckAnnouncement(state.dailyAnnouncements.other, today), true);
-completeAnnouncementsIfProcessed(state, { [KNOWN_DAILY_MESSAGE_ID]: ['GB17484B8A'], other: ['OTHER1'] }, today);
-assert.equal(shouldCheckAnnouncement(state.dailyAnnouncements[KNOWN_DAILY_MESSAGE_ID], today), true);
-state.processedCodes.GB17484B8A = { processedAt: '2026-11-28T15:01:00Z' };
-completeAnnouncementsIfProcessed(state, { [KNOWN_DAILY_MESSAGE_ID]: ['GB17484B8A'], other: ['OTHER1'] }, today);
-assert.equal(shouldCheckAnnouncement(state.dailyAnnouncements[KNOWN_DAILY_MESSAGE_ID], today), false);
-assert.equal(shouldCheckAnnouncement(state.dailyAnnouncements.other, today), true);
-assert.equal(shouldCheckAnnouncement(state.dailyAnnouncements[KNOWN_DAILY_MESSAGE_ID], tomorrow), true);
-assert.equal(findTargetMessage([{ id: 'neighbor' }, { id: KNOWN_DAILY_MESSAGE_ID }], KNOWN_DAILY_MESSAGE_ID)?.id, KNOWN_DAILY_MESSAGE_ID);
-assert.equal(findTargetMessage([{ id: 'neighbor' }], KNOWN_DAILY_MESSAGE_ID), undefined);
+const saved = restoreDailyAnnouncements({
+  [KNOWN_DAILY_MESSAGE_ID]: { channelId: null, observedCodes: ['OLDCODE1', 'GB783F4166'] }
+});
+assert.equal(saved[KNOWN_DAILY_MESSAGE_ID].channelId, KNOWN_DAILY_CHANNEL_ID);
+assert.equal(saved[KNOWN_DAILY_MESSAGE_ID].lastReadCode, 'GB783F4166');
+assert.equal('observedCodes' in saved[KNOWN_DAILY_MESSAGE_ID], false);
 
-const oldAnnouncement = { messageId: 'old', channelId: 'first' };
-const initialMessage = { timestamp: '2026-11-21T12:00:00Z', edited_timestamp: '2026-11-27T12:00:00Z', content: 'Daily Gift Codes\n\`OLDCODE1\`' };
-assert.deepEqual(scanAnnouncementUpdate(oldAnnouncement, initialMessage), []);
-assert.deepEqual(oldAnnouncement.observedCodes, ['OLDCODE1']);
-assert.deepEqual(scanAnnouncementUpdate(oldAnnouncement, initialMessage), []);
-const editedMessage = { ...initialMessage, edited_timestamp: '2026-11-28T12:00:00Z', content: 'Daily Gift Codes\n\`OLDCODE1\`\n\`NEWCODE2\`' };
-assert.deepEqual(scanAnnouncementUpdate(oldAnnouncement, editedMessage), ['NEWCODE2']);
-assert.deepEqual(scanAnnouncementUpdate(oldAnnouncement, editedMessage), ['NEWCODE2']);
-const pendingState = { dailyAnnouncements: { old: oldAnnouncement } };
-acknowledgeProcessedCode(pendingState, 'NEWCODE2');
-assert.deepEqual(oldAnnouncement.pendingCodes, []);
-assert.deepEqual(scanAnnouncementUpdate(oldAnnouncement, editedMessage), []);
+const state = { dailyAnnouncements: initialDailyAnnouncements(), processedCodes: {} };
+const known = state.dailyAnnouncements[KNOWN_DAILY_MESSAGE_ID];
+known.lastReadCode = 'GB783F4166';
+const yesterdayEdit = {
+  timestamp: '2026-11-23T00:00:00Z', edited_timestamp: '2026-11-28T02:05:57Z',
+  content: 'Daily Gift Codes\n\`GB17484B8A\`\n\`GB783F4166\`'
+};
+assert.equal(latestDailyCode(known, yesterdayEdit, today), null);
+const todayEdit = { ...yesterdayEdit, edited_timestamp: '2026-11-28T15:01:00Z',
+  content: yesterdayEdit.content + '\n\`NEWCODE2\`' };
+assert.equal(latestDailyCode(known, todayEdit, today), 'NEWCODE2');
+markDailyCodeRead(state, { [KNOWN_DAILY_MESSAGE_ID]: ['NEWCODE2'] }, 'NEWCODE2', today);
+assert.equal(known.lastReadCode, 'NEWCODE2');
+assert.equal(shouldCheckAnnouncement(known, today), false);
+assert.equal(shouldCheckAnnouncement(known, tomorrow), true);
+assert.equal(latestDailyCode(known, todayEdit, tomorrow), null);
+
+const other = { messageId: 'other', channelId: 'second', lastReadCode: null, completedOn: null };
+state.dailyAnnouncements.other = other;
+notePreviouslyProcessedCode(other, 'ALREADY1', '2026-11-28T15:02:00Z', today);
+assert.equal(other.lastReadCode, 'ALREADY1');
+assert.equal(shouldCheckAnnouncement(other, today), false);
+assert.equal(findTargetMessage([{ id: 'neighbor' }, { id: KNOWN_DAILY_MESSAGE_ID }], KNOWN_DAILY_MESSAGE_ID)?.id, KNOWN_DAILY_MESSAGE_ID);
 console.log('daily-announcement tests passed');

@@ -15,41 +15,34 @@ export function todayKey(date = new Date()) {
 export function initialDailyAnnouncements() {
   return { [KNOWN_DAILY_MESSAGE_ID]: {
     messageId: KNOWN_DAILY_MESSAGE_ID, channelId: KNOWN_DAILY_CHANNEL_ID,
-    completedOn: null, expiresAt: KNOWN_DAILY_EXPIRY
+    completedOn: null, lastReadCode: null, expiresAt: KNOWN_DAILY_EXPIRY
   } };
 }
 
-
 export function restoreDailyAnnouncements(saved = {}) {
-  const known = initialDailyAnnouncements()[KNOWN_DAILY_MESSAGE_ID];
-  return {
-    ...initialDailyAnnouncements(),
-    ...saved,
-    [KNOWN_DAILY_MESSAGE_ID]: {
-      ...known,
-      ...(saved[KNOWN_DAILY_MESSAGE_ID] || {}),
-      messageId: KNOWN_DAILY_MESSAGE_ID,
-      channelId: KNOWN_DAILY_CHANNEL_ID
+  const restored = { ...initialDailyAnnouncements(), ...saved };
+  for (const [messageId, value] of Object.entries(restored)) {
+    const announcement = { ...value };
+    if (!announcement.lastReadCode && Array.isArray(announcement.observedCodes)) {
+      announcement.lastReadCode = announcement.observedCodes.at(-1) || null;
     }
+    delete announcement.observedCodes;
+    delete announcement.pendingCodes;
+    delete announcement.lastEditedTimestamp;
+    restored[messageId] = announcement;
+  }
+  restored[KNOWN_DAILY_MESSAGE_ID] = {
+    ...initialDailyAnnouncements()[KNOWN_DAILY_MESSAGE_ID],
+    ...restored[KNOWN_DAILY_MESSAGE_ID],
+    messageId: KNOWN_DAILY_MESSAGE_ID,
+    channelId: KNOWN_DAILY_CHANNEL_ID
   };
+  return restored;
 }
 
 export function shouldCheckAnnouncement(announcement, date = new Date()) {
   return announcement.completedOn !== todayKey(date) &&
     (!announcement.expiresAt || Date.parse(announcement.expiresAt) > date.getTime());
-}
-
-export function completeAnnouncementsIfProcessed(state, codesByMessage, date = new Date()) {
-  const today = todayKey(date);
-  for (const [messageId, codes] of Object.entries(codesByMessage)) {
-    const announcement = state.dailyAnnouncements[messageId];
-    if (!announcement || announcement.pendingCodes?.length || !codes.some(code => {
-      const processedAt = state.processedCodes[code]?.processedAt;
-      return processedAt && Number.isFinite(Date.parse(processedAt)) &&
-        todayKey(new Date(processedAt)) === today;
-    })) continue;
-    announcement.completedOn = today;
-  }
 }
 
 export function findTargetMessage(messages, messageId) {
@@ -58,27 +51,26 @@ export function findTargetMessage(messages, messageId) {
     : undefined;
 }
 
-// An existing announcement without a snapshot is baselined, never backfilled.
-// Fresh announcements are created with observedCodes: [] so their first code is new.
-export function scanAnnouncementUpdate(announcement, message) {
-  const stamp = message.edited_timestamp || message.timestamp || null;
-  if (Array.isArray(announcement.observedCodes) && announcement.lastEditedTimestamp === stamp) {
-    return announcement.pendingCodes || [];
-  }
-  const currentCodes = extractGiftCodes(message.content || "");
-  const firstObservation = !Array.isArray(announcement.observedCodes);
-  const previous = new Set(announcement.observedCodes || []);
-  const added = firstObservation ? [] : currentCodes.filter(code => !previous.has(code));
-  announcement.observedCodes = currentCodes;
-  announcement.lastEditedTimestamp = stamp;
-  announcement.pendingCodes = [...new Set([...(announcement.pendingCodes || []), ...added])];
-  return announcement.pendingCodes;
+export function latestDailyCode(announcement, message, date = new Date()) {
+  const stamp = message.edited_timestamp || message.timestamp;
+  if (!stamp || !Number.isFinite(Date.parse(stamp)) ||
+      todayKey(new Date(stamp)) !== todayKey(date)) return null;
+  const code = extractGiftCodes(message.content || "").at(-1) || null;
+  return code && code !== announcement.lastReadCode ? code : null;
 }
 
-export function acknowledgeProcessedCode(state, code) {
-  for (const announcement of Object.values(state.dailyAnnouncements)) {
-    if (Array.isArray(announcement.pendingCodes)) {
-      announcement.pendingCodes = announcement.pendingCodes.filter(item => item !== code);
-    }
+export function markDailyCodeRead(state, codesByMessage, code, date = new Date()) {
+  for (const [messageId, codes] of Object.entries(codesByMessage)) {
+    if (!codes.includes(code) || !state.dailyAnnouncements[messageId]) continue;
+    state.dailyAnnouncements[messageId].lastReadCode = code;
+    state.dailyAnnouncements[messageId].completedOn = todayKey(date);
+  }
+}
+
+export function notePreviouslyProcessedCode(announcement, code, processedAt, date = new Date()) {
+  announcement.lastReadCode = code;
+  if (processedAt && Number.isFinite(Date.parse(processedAt)) &&
+      todayKey(new Date(processedAt)) === todayKey(date)) {
+    announcement.completedOn = todayKey(date);
   }
 }

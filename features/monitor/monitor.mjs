@@ -9,7 +9,7 @@ import {
 } from "../../core/discord.mjs";
 import { redeemAllUids } from "../redeem/redeem-service.mjs";
 import { extractGiftCodes, isRollingAnnouncement } from "./gift-code-parser.mjs";
-import { initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed, findTargetMessage, scanAnnouncementUpdate, acknowledgeProcessedCode } from "./daily-announcement.mjs";
+import { initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, findTargetMessage, latestDailyCode, markDailyCodeRead, notePreviouslyProcessedCode } from "./daily-announcement.mjs";
 
 const { DISCORD_TOKEN, DISCORD_WEBHOOK } = env;
 const MANUAL_CODE = process.env.MANUAL_CODE;
@@ -154,9 +154,14 @@ async function checkDailyAnnouncements(state, metrics) {
         continue;
       }
       metrics.messagesChecked += 1;
-      const codes = scanAnnouncementUpdate(announcement, msg).filter(code => !state.processedCodes[code]);
-      metrics.codesFound += codes.length;
-      codesByMessage[messageId] = codes;
+      const code = latestDailyCode(announcement, msg);
+      if (!code) continue;
+      if (state.processedCodes[code]) {
+        notePreviouslyProcessedCode(announcement, code, state.processedCodes[code].processedAt);
+        continue;
+      }
+      metrics.codesFound += 1;
+      codesByMessage[messageId] = [code];
     } catch (error) {
       if (error instanceof DiscordApiError && [403, 404].includes(error.status)) {
         console.warn(`Cannot read daily announcement ${messageId} in channel ${channelId}: ${describeDiscordError(error)}`);
@@ -190,22 +195,28 @@ async function checkDiscordChannels(state, metrics) {
         const content = msg.content || "";
         const rolling = isRollingAnnouncement(content);
         if (rolling && !state.dailyAnnouncements[msg.id]) {
-          const fresh = lastId && BigInt(msg.id) > BigInt(lastId);
           state.dailyAnnouncements[msg.id] = {
-            messageId: msg.id, channelId, completedOn: null,
-            expiresAt: new Date(new Date(msg.timestamp || Date.now()).getTime() + 35 * 86400000).toISOString(),
-            ...(fresh ? { observedCodes: [], lastEditedTimestamp: null, pendingCodes: [] } : {})
+            messageId: msg.id, channelId, completedOn: null, lastReadCode: null,
+            expiresAt: new Date(new Date(msg.timestamp || Date.now()).getTime() + 35 * 86400000).toISOString()
           };
         }
-        if (rolling) state.dailyAnnouncements[msg.id].channelId = channelId;
-        // A new installation ignores historical one-off posts but enrolls rolling announcements.
-        if ((!lastId || BigInt(msg.id) <= BigInt(lastId)) && !rolling) continue;
-        if (rolling && !shouldCheckAnnouncement(state.dailyAnnouncements[msg.id])) continue;
-        const codes = rolling
-          ? scanAnnouncementUpdate(state.dailyAnnouncements[msg.id], msg)
-          : extractGiftCodes(content);
-        if (rolling) dailyCodesByMessage[msg.id] = codes;
-        for (const code of codes) {
+        if (rolling) {
+          const announcement = state.dailyAnnouncements[msg.id];
+          announcement.channelId = channelId;
+          if (!shouldCheckAnnouncement(announcement)) continue;
+          const code = latestDailyCode(announcement, msg);
+          if (!code) continue;
+          if (state.processedCodes[code]) {
+            notePreviouslyProcessedCode(announcement, code, state.processedCodes[code].processedAt);
+            continue;
+          }
+          dailyCodesByMessage[msg.id] = [code];
+          metrics.codesFound += 1;
+          foundCodes.push(code);
+          continue;
+        }
+        if (!lastId || BigInt(msg.id) <= BigInt(lastId)) continue;
+        for (const code of extractGiftCodes(content)) {
           if (state.processedCodes[code]) continue;
           metrics.codesFound += 1;
           foundCodes.push(code);
@@ -326,7 +337,6 @@ async function main() {
     if (!codes.length) {
       console.log("沒有新的 code");
       state.channels = { ...state.channels, ...pendingChannelIds };
-      completeAnnouncementsIfProcessed(state, dailyCodesByMessage);
       saveState(state);
       return;
     }
@@ -414,6 +424,7 @@ async function main() {
         success: result.success,
         failed: result.failed
       };
+      markDailyCodeRead(state, dailyCodesByMessage, code);
       saveState(state);
     }
 

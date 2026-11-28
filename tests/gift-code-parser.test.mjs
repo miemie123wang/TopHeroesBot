@@ -19,4 +19,5 @@ assert.equal(isRollingAnnouncement(oneOffWithDailyCheckIn), false);
 assert.deepEqual(extractGiftCodes(oneOffWithDailyCheckIn), ['GB0AB21B6A']);
 assert.deepEqual(extractGiftCodes('No code here: 30/11/2026'), []);
 assert.deepEqual(extractGiftCodes('Redeem Code\nTURKEYTIME'), ['TURKEYTIME']);
+assert.deepEqual(extractGiftCodes('Daily Gift Codes\n1. FIRST12\n\`SECOND34\`'), ['FIRST12', 'SECOND34']);
 console.log('gift-code-parser tests passed');
