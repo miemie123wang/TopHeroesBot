@@ -155,7 +155,7 @@ async function checkDailyAnnouncements(state, metrics) {
       }
       metrics.messagesChecked += 1;
       const codes = extractGiftCodes(msg.content || "");
-      metrics.codesFound += codes.length;
+      metrics.codesFound += codes.filter(code => !state.processedCodes[code]).length;
       codesByMessage[messageId] = codes;
     } catch (error) {
       if (error instanceof DiscordApiError && [403, 404].includes(error.status)) {
@@ -202,6 +202,7 @@ async function checkDiscordChannels(state, metrics) {
         if (rolling && shouldCheckAnnouncement(state.dailyAnnouncements[msg.id])) dailyCodesByMessage[msg.id] = codes;
         if (rolling && !shouldCheckAnnouncement(state.dailyAnnouncements[msg.id])) continue;
         for (const code of codes) {
+          if (state.processedCodes[code]) continue;
           metrics.codesFound += 1;
           foundCodes.push(code);
         }
@@ -308,7 +309,10 @@ async function main() {
       dailyCodesByMessage = await checkDailyAnnouncements(state, metrics);
       const scanResult = await checkDiscordChannels(state, metrics);
       Object.assign(dailyCodesByMessage, scanResult.dailyCodesByMessage);
-      codes = [...Object.values(dailyCodesByMessage).flat(), ...scanResult.foundCodes];
+      codes = [
+        ...Object.values(dailyCodesByMessage).flat().filter(code => !state.processedCodes[code]),
+        ...scanResult.foundCodes
+      ];
       pendingChannelIds = scanResult.pendingChannelIds;
     }
 
@@ -406,6 +410,7 @@ async function main() {
         success: result.success,
         failed: result.failed
       };
+      saveState(state);
     }
 
     // 所有找到的新 code 都完成處理後，才提交本次成功掃描的頻道游標。

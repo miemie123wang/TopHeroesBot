@@ -10,6 +10,10 @@ on:
         required: false
         type: string
 
+concurrency:
+  group: gift-code-monitor
+  cancel-in-progress: false
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -37,6 +41,7 @@ jobs:
         run: node features/monitor/monitor.mjs
 
       - name: Save last message ID
+        if: ${{ always() }}
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
