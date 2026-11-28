@@ -33,3 +33,9 @@ export function completeAnnouncementsIfProcessed(state, codesByMessage, date = n
     announcement.completedOn = today;
   }
 }
+
+export function findTargetMessage(messages, messageId) {
+  return Array.isArray(messages)
+    ? messages.find(message => String(message.id) === String(messageId))
+    : undefined;
+}

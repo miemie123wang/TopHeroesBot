@@ -9,7 +9,7 @@ import {
 } from "../../core/discord.mjs";
 import { redeemAllUids } from "../redeem/redeem-service.mjs";
 import { extractGiftCodes, isRollingAnnouncement } from "./gift-code-parser.mjs";
-import { initialDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed } from "./daily-announcement.mjs";
+import { initialDailyAnnouncements, shouldCheckAnnouncement, completeAnnouncementsIfProcessed, findTargetMessage } from "./daily-announcement.mjs";
 
 const { DISCORD_TOKEN, DISCORD_WEBHOOK } = env;
 const MANUAL_CODE = process.env.MANUAL_CODE;
@@ -145,10 +145,11 @@ async function checkDailyAnnouncements(state, metrics) {
       : CHANNEL_IDS;
     for (const channelId of channels) {
       try {
-        const msg = await fetchDiscordJson(
-          `https://discord.com/api/v10/channels/${channelId}/messages/${messageId}`,
-          { headers: discordHeaders }
+        const nearby = await fetchChannelMessages(
+          channelId, new URLSearchParams({ limit: "5", around: messageId })
         );
+        const msg = findTargetMessage(nearby, messageId);
+        if (!msg) continue;
         announcement.channelId = channelId;
         metrics.messagesChecked += 1;
         const codes = extractGiftCodes(msg.content || "");
@@ -156,7 +157,7 @@ async function checkDailyAnnouncements(state, metrics) {
         codesByMessage[messageId] = codes;
         break;
       } catch (error) {
-        if (error instanceof DiscordApiError && error.status === 404) continue;
+        if (error instanceof DiscordApiError && [403, 404].includes(error.status)) continue;
         throw error;
       }
     }
