@@ -20,5 +20,5 @@ export function extractGiftCodes(content) {
 
 
 export function isRollingAnnouncement(content) {
-  return /daily.{0,40}(?:gift|redeem).{0,12}codes?|(?:new|another).{0,40}(?:gift|redeem).{0,12}code.{0,50}(?:every day|daily)/is.test(content);
+  return /\bdaily\s+(?:[A-Za-z]+\s+){0,4}(?:gift|redeem)\s+codes?\b|\b(?:new|another)\s+(?:gift|redeem)\s+code\b[^\n.]{0,80}\b(?:every day|daily)\b/i.test(content);
 }

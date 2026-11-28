@@ -10,6 +10,13 @@ assert.equal(isRollingAnnouncement(firstDay), true);
 assert.deepEqual(extractGiftCodes(firstDay), ['GB17484B8A']);
 assert.deepEqual(extractGiftCodes(secondDay), ['GB17484B8A', 'GBC4A8CB851']);
 assert.deepEqual(extractGiftCodes(secondDay).filter(code => !extractGiftCodes(firstDay).includes(code)), ['GBC4A8CB851']);
+const oneOffWithDailyCheckIn = `## Check In Daily for More Surprises!
+Visit the Gold Block Website every day for Check-In Gifts.
+## Your Exclusive Gift Code
+**Gift Code:** \`GB0AB21B6A\`
+**Valid until:** 06/12/2026`;
+assert.equal(isRollingAnnouncement(oneOffWithDailyCheckIn), false);
+assert.deepEqual(extractGiftCodes(oneOffWithDailyCheckIn), ['GB0AB21B6A']);
 assert.deepEqual(extractGiftCodes('No code here: 30/11/2026'), []);
 assert.deepEqual(extractGiftCodes('Redeem Code\nTURKEYTIME'), ['TURKEYTIME']);
 console.log('gift-code-parser tests passed');
