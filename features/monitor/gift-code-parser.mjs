@@ -24,5 +24,11 @@ export function extractGiftCodes(content) {
 }
 
 export function isRollingAnnouncement(content) {
-  return /\bdaily\s+(?:[A-Za-z]+\s+){0,4}(?:gift|redeem)\s+codes?\b|\b(?:new|another)\s+(?:gift|redeem)\s+code\b[^\n.]{0,80}\b(?:every day|daily)\b/i.test(content);
+  const plain = content.replace(/[*_#]/g, "");
+  if (/\bdaily\s+(?:[A-Za-z]+\s+){0,4}(?:gift|redeem)\s+codes?\b|\b(?:new|another)\s+(?:gift|redeem)\s+code\b[^\n.]{0,80}\b(?:every day|daily)\b/i.test(plain)) return true;
+  const lines = plain.split(/\r?\n/);
+  return lines.some((line, index) =>
+    /\b(?:gift|redeem)\s+codes\b/i.test(line) &&
+    /\bdaily\s+surprises\b|\bconsecutive\s+days\b|\bnew\s+(?:gift|redeem)\s+code\b/i.test(lines.slice(index, index + 3).join(" "))
+  );
 }

@@ -21,6 +21,7 @@ const CHANNEL_IDS = [
 
 const STATE_FILE = "last_message_id.txt";
 const MAX_PROCESSED_CODES = 1000;
+const ROLLING_DETECTOR_VERSION = 2;
 
 const discordHeaders = {
   Authorization: DISCORD_TOKEN,
@@ -32,7 +33,7 @@ function createEmptyState() {
     channels: {},
     processedCodes: {},
     dailyAnnouncements: initialDailyAnnouncements(),
-    rollingBootstrapChannels: {}
+    rollingDetectorVersions: {}
   };
 }
 
@@ -52,7 +53,7 @@ function loadState() {
         channels: { ...parsed },
         processedCodes: {},
         dailyAnnouncements: initialDailyAnnouncements(),
-        rollingBootstrapChannels: {}
+        rollingDetectorVersions: {}
       };
     }
 
@@ -69,7 +70,7 @@ function loadState() {
         parsed.dailyAnnouncements && typeof parsed.dailyAnnouncements === "object"
           ? parsed.dailyAnnouncements : {}
       ),
-      rollingBootstrapChannels: parsed.rollingBootstrapChannels || {}
+      rollingDetectorVersions: parsed.rollingDetectorVersions || {}
     };
   } catch (error) {
     console.warn(`讀取 ${STATE_FILE} 失敗，使用空狀態: ${error.message}`);
@@ -90,7 +91,7 @@ function saveState(state) {
     channels: state.channels || {},
     processedCodes: pruneProcessedCodes(state.processedCodes || {}),
     dailyAnnouncements: state.dailyAnnouncements || initialDailyAnnouncements(),
-    rollingBootstrapChannels: state.rollingBootstrapChannels || {}
+    rollingDetectorVersions: state.rollingDetectorVersions || {}
   };
 
   writeFileSync(STATE_FILE, `${JSON.stringify(safeState, null, 2)}\n`);
@@ -181,11 +182,23 @@ async function checkDiscordChannels(state, metrics) {
     const lastId = state.channels[channelId];
     try {
       const params = new URLSearchParams({ limit: "100" });
-      const bootstrap = !state.rollingBootstrapChannels[channelId];
+      const bootstrap = state.rollingDetectorVersions[channelId] !== ROLLING_DETECTOR_VERSION;
       if (lastId && !bootstrap) params.set("after", lastId);
       const messages = await fetchChannelMessages(channelId, params);
       metrics.channelsScanned += 1;
-      state.rollingBootstrapChannels[channelId] = true;
+      if (bootstrap) {
+        const cutoff = Date.now() - 8 * 86400000;
+        let oldest = messages.at(-1);
+        for (let page = 1; page < 5 && messages.length === page * 100 &&
+          oldest && Date.parse(oldest.timestamp) > cutoff; page++) {
+          const older = await fetchChannelMessages(channelId,
+            new URLSearchParams({ limit: "100", before: oldest.id }));
+          if (!older.length) break;
+          messages.push(...older);
+          oldest = older.at(-1);
+        }
+      }
+      state.rollingDetectorVersions[channelId] = ROLLING_DETECTOR_VERSION;
       if (!messages.length) continue;
       const newest = messages.reduce((max, msg) =>
         !max || BigInt(msg.id) > BigInt(max) ? msg.id : max, lastId);

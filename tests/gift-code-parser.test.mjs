@@ -10,6 +10,14 @@ assert.equal(isRollingAnnouncement(firstDay), true);
 assert.deepEqual(extractGiftCodes(firstDay), ['GB17484B8A']);
 assert.deepEqual(extractGiftCodes(secondDay), ['GB17484B8A', 'GBC4A8CB851']);
 assert.deepEqual(extractGiftCodes(secondDay).filter(code => !extractGiftCodes(firstDay).includes(code)), ['GBC4A8CB851']);
+const serverCelebration = `## 02 | [1,000-Server Celebration Check-In] Begins!
+During the event, log in to the Gold Block website on consecutive days.
+**Exclusive Event Gift Codes**
+Unlock daily surprises for 7 consecutive days!
+1\uFE0F\u20E3 \`GB11E21A6D\` Validity Period: Now- 2/12/2026
+2\uFE0F\u20E3 \`GB8A376E536\` Validity Period: Now- 3/12/2026`;
+assert.equal(isRollingAnnouncement(serverCelebration), true);
+assert.deepEqual(extractGiftCodes(serverCelebration), ['GB11E21A6D', 'GB8A376E536']);
 const oneOffWithDailyCheckIn = `## Check In Daily for More Surprises!
 Visit the Gold Block Website every day for Check-In Gifts.
 ## Your Exclusive Gift Code
