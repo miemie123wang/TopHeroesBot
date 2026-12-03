@@ -1,4 +1,4 @@
-import { extractGiftCodes } from "./gift-code-parser.mjs";
+import { extractGiftCodes, messageText } from "./gift-code-parser.mjs";
 
 export const KNOWN_DAILY_MESSAGE_ID = "1574605667296092202";
 export const KNOWN_DAILY_CHANNEL_ID = "1343771733173473311";
@@ -55,7 +55,7 @@ export function latestDailyCode(announcement, message, date = new Date()) {
   const stamp = message.edited_timestamp || message.timestamp;
   if (!stamp || !Number.isFinite(Date.parse(stamp)) ||
       todayKey(new Date(stamp)) !== todayKey(date)) return null;
-  const code = extractGiftCodes(message.content || "").at(-1) || null;
+  const code = extractGiftCodes(messageText(message)).at(-1) || null;
   return code && code !== announcement.lastReadCode ? code : null;
 }
 

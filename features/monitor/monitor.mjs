@@ -8,7 +8,7 @@ import {
   sendDiscord
 } from "../../core/discord.mjs";
 import { redeemAllUids } from "../redeem/redeem-service.mjs";
-import { extractGiftCodes, isRollingAnnouncement } from "./gift-code-parser.mjs";
+import { extractGiftCodes, isRollingAnnouncement, messageText } from "./gift-code-parser.mjs";
 import { initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, findTargetMessage, latestDailyCode, markDailyCodeRead, notePreviouslyProcessedCode } from "./daily-announcement.mjs";
 
 const { DISCORD_TOKEN, DISCORD_WEBHOOK } = env;
@@ -21,7 +21,7 @@ const CHANNEL_IDS = [
 
 const STATE_FILE = "last_message_id.txt";
 const MAX_PROCESSED_CODES = 1000;
-const ROLLING_DETECTOR_VERSION = 2;
+const ROLLING_DETECTOR_VERSION = 3;
 
 const discordHeaders = {
   Authorization: DISCORD_TOKEN,
@@ -205,7 +205,7 @@ async function checkDiscordChannels(state, metrics) {
       pendingChannelIds[channelId] = newest;
       for (const msg of messages) {
         metrics.messagesChecked += 1;
-        const content = msg.content || "";
+        const content = messageText(msg);
         const rolling = isRollingAnnouncement(content);
         if (rolling && !state.dailyAnnouncements[msg.id]) {
           state.dailyAnnouncements[msg.id] = {

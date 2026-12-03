@@ -25,6 +25,7 @@ assert.equal(latestDailyCode(known, yesterdayEdit, today), null);
 const todayEdit = { ...yesterdayEdit, edited_timestamp: '2026-11-28T15:01:00Z',
   content: yesterdayEdit.content + '\n\`NEWCODE2\`' };
 assert.equal(latestDailyCode(known, todayEdit, today), 'NEWCODE2');
+assert.equal(latestDailyCode(known, { ...todayEdit, content: '', embeds: [{ description: todayEdit.content }] }, today), 'NEWCODE2');
 markDailyCodeRead(state, { [KNOWN_DAILY_MESSAGE_ID]: ['NEWCODE2'] }, 'NEWCODE2', today);
 assert.equal(known.lastReadCode, 'NEWCODE2');
 assert.equal(shouldCheckAnnouncement(known, today), false);

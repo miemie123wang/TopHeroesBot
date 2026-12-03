@@ -1,6 +1,21 @@
 const CODE = '[A-Za-z0-9]{6,20}';
 const CODE_CONTEXT = /\b(?:gift|redeem|codes?)\b|giftcodes?|\u5151\u6362\u7801|\u514c\u63db\u78bc/i;
 
+export function messageText(message) {
+  const parts = [];
+  if (typeof message?.content === "string") parts.push(message.content);
+  for (const embed of message?.embeds || []) {
+    for (const value of [embed.title, embed.description, embed.author?.name, embed.footer?.text]) {
+      if (typeof value === "string") parts.push(value);
+    }
+    for (const field of embed.fields || []) {
+      if (typeof field.name === "string") parts.push(field.name);
+      if (typeof field.value === "string") parts.push(field.value);
+    }
+  }
+  return parts.filter(Boolean).join("\n");
+}
+
 export function extractGiftCodes(content) {
   if (!CODE_CONTEXT.test(content)) return [];
   const matches = [];
