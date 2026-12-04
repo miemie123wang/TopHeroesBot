@@ -3,6 +3,9 @@ import { extractGiftCodes, messageText } from "./gift-code-parser.mjs";
 export const KNOWN_DAILY_MESSAGE_ID = "1574605667296092202";
 export const KNOWN_DAILY_CHANNEL_ID = "1343771733173473311";
 export const KNOWN_DAILY_EXPIRY = "2026-12-03T00:00:00Z";
+export const CELEBRATION_MESSAGE_ID = "1577144065558974476";
+export const CELEBRATION_CHANNEL_ID = "1343771733173473311";
+export const CELEBRATION_EXPIRY = "2026-12-16T00:00:00Z";
 
 export function todayKey(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -16,6 +19,10 @@ export function initialDailyAnnouncements() {
   return { [KNOWN_DAILY_MESSAGE_ID]: {
     messageId: KNOWN_DAILY_MESSAGE_ID, channelId: KNOWN_DAILY_CHANNEL_ID,
     completedOn: null, lastReadCode: null, expiresAt: KNOWN_DAILY_EXPIRY
+  }, [CELEBRATION_MESSAGE_ID]: {
+    messageId: CELEBRATION_MESSAGE_ID, channelId: CELEBRATION_CHANNEL_ID,
+    completedOn: null, lastReadCode: null, expiresAt: CELEBRATION_EXPIRY,
+    baselinePending: true
   } };
 }
 
@@ -37,7 +44,22 @@ export function restoreDailyAnnouncements(saved = {}) {
     messageId: KNOWN_DAILY_MESSAGE_ID,
     channelId: KNOWN_DAILY_CHANNEL_ID
   };
+  restored[CELEBRATION_MESSAGE_ID] = {
+    ...initialDailyAnnouncements()[CELEBRATION_MESSAGE_ID],
+    ...restored[CELEBRATION_MESSAGE_ID],
+    messageId: CELEBRATION_MESSAGE_ID,
+    channelId: CELEBRATION_CHANNEL_ID
+  };
   return restored;
+}
+
+export function baselineAnnouncement(announcement, message, date = new Date()) {
+  const codes = extractGiftCodes(messageText(message));
+  if (!codes.length) return false;
+  announcement.lastReadCode = codes.at(-1);
+  announcement.completedOn = todayKey(date);
+  announcement.baselinePending = false;
+  return true;
 }
 
 export function shouldCheckAnnouncement(announcement, date = new Date()) {
