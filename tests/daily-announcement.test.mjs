@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   KNOWN_DAILY_MESSAGE_ID, KNOWN_DAILY_CHANNEL_ID, CELEBRATION_MESSAGE_ID, CELEBRATION_CHANNEL_ID, initialDailyAnnouncements,
   restoreDailyAnnouncements, shouldCheckAnnouncement, findTargetMessage,
-  latestDailyCode, markDailyCodeRead, notePreviouslyProcessedCode, baselineAnnouncement
+  latestDailyCode, markDailyCodeRead, notePreviouslyProcessedCode
 } from '../features/monitor/daily-announcement.mjs';
 
 const today = new Date('2026-11-28T15:00:00Z');
@@ -16,12 +16,9 @@ assert.equal('observedCodes' in saved[KNOWN_DAILY_MESSAGE_ID], false);
 
 const celebration = initialDailyAnnouncements()[CELEBRATION_MESSAGE_ID];
 assert.equal(celebration.channelId, CELEBRATION_CHANNEL_ID);
-assert.equal(celebration.baselinePending, true);
-assert.equal(baselineAnnouncement(celebration, { content: 'Gift Codes: `OLDCODE1` `OLDCODE2`' }, today), true);
-assert.equal(celebration.lastReadCode, 'OLDCODE2');
 assert.equal(celebration.baselinePending, false);
-assert.equal(shouldCheckAnnouncement(celebration, today), false);
-assert.equal(restoreDailyAnnouncements({ [CELEBRATION_MESSAGE_ID]: celebration })[CELEBRATION_MESSAGE_ID].baselinePending, false);
+assert.equal(latestDailyCode(celebration, { content: 'Gift Codes: `OLDCODE1` `GBC786E1FC`', edited_timestamp: '2026-11-28T15:01:00Z' }, today), 'GBC786E1FC');
+assert.equal(latestDailyCode(celebration, { content: 'Gift Codes: `OLDCODE1` `GBC786E1FC`', edited_timestamp: '2026-11-27T15:01:00Z' }, today), null);
 
 const state = { dailyAnnouncements: initialDailyAnnouncements(), processedCodes: {} };
 const known = state.dailyAnnouncements[KNOWN_DAILY_MESSAGE_ID];

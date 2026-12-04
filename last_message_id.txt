@@ -646,8 +646,8 @@
     "1577144065558974476": {
       "messageId": "1577144065558974476",
       "channelId": "1343771733173473311",
-      "completedOn": "2026-12-03",
-      "lastReadCode": "GBC786E1FC",
+      "completedOn": null,
+      "lastReadCode": null,
       "expiresAt": "2026-12-16T00:00:00Z",
       "baselinePending": false
     },

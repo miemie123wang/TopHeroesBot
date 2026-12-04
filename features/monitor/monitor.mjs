@@ -9,7 +9,7 @@ import {
 } from "../../core/discord.mjs";
 import { redeemAllUids } from "../redeem/redeem-service.mjs";
 import { extractGiftCodes, isRollingAnnouncement, messageText } from "./gift-code-parser.mjs";
-import { initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, findTargetMessage, latestDailyCode, markDailyCodeRead, notePreviouslyProcessedCode, baselineAnnouncement } from "./daily-announcement.mjs";
+import { initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, findTargetMessage, latestDailyCode, markDailyCodeRead, notePreviouslyProcessedCode } from "./daily-announcement.mjs";
 
 const { DISCORD_TOKEN, DISCORD_WEBHOOK } = env;
 const MANUAL_CODE = process.env.MANUAL_CODE;
@@ -155,14 +155,6 @@ async function checkDailyAnnouncements(state, metrics) {
         continue;
       }
       metrics.messagesChecked += 1;
-      if (announcement.baselinePending) {
-        if (baselineAnnouncement(announcement, msg)) {
-          console.log(`Baseline recorded for daily announcement ${messageId}`);
-        } else {
-          console.warn(`Daily announcement ${messageId} has no readable gift codes for baseline`);
-        }
-        continue;
-      }
       const code = latestDailyCode(announcement, msg);
       if (!code) continue;
       if (state.processedCodes[code]) {

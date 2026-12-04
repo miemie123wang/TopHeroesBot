@@ -22,7 +22,7 @@ export function initialDailyAnnouncements() {
   }, [CELEBRATION_MESSAGE_ID]: {
     messageId: CELEBRATION_MESSAGE_ID, channelId: CELEBRATION_CHANNEL_ID,
     completedOn: null, lastReadCode: null, expiresAt: CELEBRATION_EXPIRY,
-    baselinePending: true
+    baselinePending: false
   } };
 }
 
@@ -51,15 +51,6 @@ export function restoreDailyAnnouncements(saved = {}) {
     channelId: CELEBRATION_CHANNEL_ID
   };
   return restored;
-}
-
-export function baselineAnnouncement(announcement, message, date = new Date()) {
-  const codes = extractGiftCodes(messageText(message));
-  if (!codes.length) return false;
-  announcement.lastReadCode = codes.at(-1);
-  announcement.completedOn = todayKey(date);
-  announcement.baselinePending = false;
-  return true;
 }
 
 export function shouldCheckAnnouncement(announcement, date = new Date()) {
