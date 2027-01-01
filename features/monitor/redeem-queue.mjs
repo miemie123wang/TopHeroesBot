@@ -87,7 +87,7 @@ async function main() {
     const attempts = previous.attempts + 1;
     const status = result.success ? "success" :
       result.code === "ALREADY_REDEEMED" ? "already" :
-      result.code === "PERSONAL_LIMIT" ? "account-failed" :
+      result.code === "PERSONAL_LIMIT" ? "already" :
       result.scope === "global"
         ? "pending"
         : result.code === "RATE_LIMITED"
