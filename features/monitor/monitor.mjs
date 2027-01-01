@@ -352,6 +352,16 @@ async function main() {
     codes = dedupeCodes(codes, state.processedCodes, metrics, isManual);
     const queue = loadQueue();
     const queued = new Set(queue.map(item => item.code));
+    const recoveryCutoff = Date.now() - 7 * 86400000;
+    for (const [code, record] of Object.entries(state.processedCodes)) {
+      if (record.status !== "completed" || Number(record.success) <= 0 ||
+          Number(record.failed) <= 0 || Date.parse(record.processedAt) < recoveryCutoff ||
+          !/^[A-Z0-9]{6,20}$/.test(code) || queued.has(code)) continue;
+      queue.push({ code, detectedAt: record.processedAt, recovered: true });
+      queued.add(code);
+      record.status = "queued";
+      console.log(`恢復近期未完成兌換碼: ${code}`);
+    }
 
     for (const code of codes) {
       if (!queued.has(code)) {
