@@ -1,6 +1,8 @@
 name: Check Gift Codes
 
 on:
+  repository_dispatch:
+    types: [cron-trigger]
   workflow_dispatch:
     inputs:
       code:
