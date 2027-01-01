@@ -170,7 +170,6 @@ concurrency group, so their store requests do not overlap. The scan job is
 separate and remains short. Queued Actions jobs may be replaced by newer pending
 jobs; the persisted queue and progress files allow the latest run to continue.
 
-The progress file stores only HMAC account keys, never raw UIDs. Existing recent
-codes that previously had both successes and failures are queued once for
-recovery. A previously redeemed account may report "personal limit" during this
-recovery; it is counted as already redeemed, not as a new success.
+The progress file stores only HMAC account keys, never raw UIDs. Historical completed codes are not automatically replayed because the old logs do not
+record which individual accounts already received them. New codes use per-account
+progress from their first queued run.
