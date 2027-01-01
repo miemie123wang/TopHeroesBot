@@ -8,6 +8,7 @@ const QUEUE_FILE = "pending_codes.json";
 const PROGRESS_FILE = "redemption_progress.json";
 const RETRY_DELAY_MS = 20 * 60_000;
 const MAX_ACCOUNT_ATTEMPTS = 5;
+const MAX_NO_PROGRESS_RATE_LIMITS = 3;
 
 function readJson(path, fallback) {
   if (!existsSync(path)) return fallback;
@@ -33,10 +34,13 @@ async function main() {
     throw new Error("兌換隊列或進度格式錯誤");
   }
 
-  const pending = queue.find(item => {
-    const state = progress[item.code];
-    return state?.status !== "completed" && state?.status !== "invalid";
-  });
+  const resumeCode = String(process.env.REDEEM_RESUME_CODE || "").trim();
+  const pending = resumeCode
+    ? queue.find(item => item.code === resumeCode)
+    : queue.find(item => {
+        const status = progress[item.code]?.status;
+        return !["completed", "invalid", "paused"].includes(status);
+      });
   if (!pending) {
     console.log("沒有待處理兌換碼");
     return;
@@ -44,6 +48,11 @@ async function main() {
 
   const code = pending.code;
   const state = progress[code] || { status: "pending", accounts: {} };
+  if (resumeCode && state.status === "paused") {
+    state.status = "pending";
+    state.retryAt = null;
+    state.noProgressRateLimits = 0;
+  }
   state.accounts ||= {};
   progress[code] = state;
   if (Date.parse(state.retryAt || "") > Date.now()) {
@@ -64,6 +73,7 @@ async function main() {
     return;
   }
 
+  const terminalBefore = uids.length - todo.length;
   console.log(`處理兌換碼 ${code}：本次待處理 ${todo.length}/${uids.length} 個帳號`);
   const summary = await redeemAllUids(code, todo, {
     validateFirst: true,
@@ -110,6 +120,17 @@ async function main() {
   }
 
   const remaining = uids.filter(uid => !isTerminal(state.accounts[accountKey(uid, secret)]));
+  if (summary.stopResult?.code === "RATE_LIMITED") {
+    state.noProgressRateLimits = remaining.length === uids.length - terminalBefore
+      ? Number(state.noProgressRateLimits || 0) + 1
+      : 0;
+    if (state.noProgressRateLimits >= MAX_NO_PROGRESS_RATE_LIMITS) {
+      state.status = "paused";
+      state.retryAt = null;
+    }
+  } else {
+    state.noProgressRateLimits = 0;
+  }
   if (state.status === "pending" && !remaining.length) {
     state.status = "completed";
     state.completedAt = now;
@@ -120,7 +141,8 @@ async function main() {
   const failed = Object.values(state.accounts).filter(item => item.status === "account-failed").length;
   const already = Object.values(state.accounts).filter(item => item.status === "already").length;
   const status = state.status === "completed" ? "✅ 完成" :
-    state.status === "invalid" ? "⛔ 無效碼" : "⏳ 待續跑";
+    state.status === "invalid" ? "⛔ 無效碼" :
+    state.status === "paused" ? "⏸️ 持續限流，已暫停" : "⏳ 待續跑";
   console.log(`${status}：成功 ${successful}，已兌換 ${already}，失敗 ${failed}，待處理 ${remaining.length}`);
   if (state.status !== "pending" || summary.stoppedEarly) {
     await sendDiscord(`🎁 兌換碼 \`${code}\` ${status}\n成功：${successful}，已兌換：${already}，失敗：${failed}，待處理：${remaining.length}`, process.env.DISCORD_WEBHOOK || process.env.DISCORD_WEBHOOK_URL);
