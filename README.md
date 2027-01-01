@@ -159,7 +159,7 @@ Long-term maintainability.
 MIT
 ## Gift code queue (2026-12-31)
 
-`Check Gift Codes` is currently manual-only. When started, it scans Discord and adds new codes to
+`Check Gift Codes` responds to the external ten-minute `cron-trigger` (and manual starts). It scans Discord and adds new codes to
 `pending_codes.json`. It then dispatches `Resume Gift Code Redemption`.
 The redemption job handles one code at a time and records per-account progress
 in `redemption_progress.json`. A later dispatch resumes unfinished accounts.
@@ -167,7 +167,7 @@ A 429 response ends that run and defers the code for 20 minutes.
 
 Sign-in, manual redemption, and queued redemption share one GitHub Actions
 concurrency group, so their store requests do not overlap. The scan job is
-separate and remains short. Automatic 10-minute scans are paused as requested on 2026-12-31. Queued Actions jobs may be replaced by newer pending
+separate and remains short. Queued Actions jobs may be replaced by newer pending
 jobs; the persisted queue and progress files allow the latest run to continue.
 
 The progress file stores only HMAC account keys, never raw UIDs. Existing recent
