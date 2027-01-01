@@ -163,7 +163,7 @@ MIT
 `pending_codes.json`. It then dispatches `Resume Gift Code Redemption`.
 The redemption job handles one code at a time and records per-account progress
 in `redemption_progress.json`. A later dispatch resumes unfinished accounts.
-A 429 response ends that run and defers the code for 20 minutes.
+A 429 response ends that run and defers the code for 20 minutes. Three consecutive 429 runs without any completed account pause that code until a manual `resume_code` dispatch. Account-level `already redeemed` responses are terminal for that account, so a fully redeemed code finishes after each account is checked once.
 
 Sign-in, manual redemption, and queued redemption share one GitHub Actions
 concurrency group, so their store requests do not overlap. The scan job is
