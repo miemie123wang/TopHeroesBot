@@ -99,6 +99,7 @@ async function loginForSignin(uid, options = {}) {
       return result;
     } catch (error) {
       lastError = error;
+      if (error?.code === "RATE_LIMITED") throw error;
 
       if (attempt < maxRetries) {
         const wait =
@@ -180,6 +181,7 @@ const stats = {
   success: 0,
   partial: 0,
   failed: 0,
+  skipped: 0,
   failures: [],
   rejectedActivities: [],
   byActivity: new Map()
@@ -1107,11 +1109,17 @@ UID: ${maskUid(uids[0])}
   logInfo(`Worker 错开启动: ${staggerMs}ms`);
   logInfo(`store 登录最小间隔: ${STORE_LOGIN_MIN_INTERVAL_MS}ms`);
 
+  let rateLimited = false;
   await runWithConcurrency(
     uids.slice(1),
     concurrency,
     async (uid, index, workerId) => {
       const realIndex = index + 1;
+
+      if (rateLimited) {
+        stats.skipped++;
+        return;
+      }
 
       try {
         const result = await processUid(uid, activities);
@@ -1143,6 +1151,7 @@ ${result.failures
         }
       } catch (error) {
         stats.failed++;
+        if (error?.code === "RATE_LIMITED") rateLimited = true;
 
         const message =
 `❌ Top Heroes 签到失败
@@ -1166,20 +1175,22 @@ UID: ${maskUid(uid)}
     : "";
 
   const summary =
-`✅ Top Heroes 签到完成
+`${stats.failed || stats.partial || stats.skipped ? "⚠️ Top Heroes 签到未全部成功" : "✅ Top Heroes 签到完成"}
 有效活动数: ${activities.length}
 活动 ID: ${activities.map(item => item.id).join(", ")}
 账号总数: ${stats.total}
 全部成功: ${stats.success}
 部分成功: ${stats.partial}
 完全失败: ${stats.failed}
+因限流跳过: ${stats.skipped}
 
 ${buildActivitySummary()}${rejectedSummary}`;
 
   console.log("\n" + summary);
   await sendDiscord(summary);
 
-  logOk("全部完成！");
+  if (stats.failed || stats.partial || stats.skipped) process.exitCode = 1;
+  else logOk("全部完成！");
 }
 
 main().catch(async error => {
