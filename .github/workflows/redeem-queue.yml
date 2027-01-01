@@ -1,0 +1,38 @@
+name: Resume Gift Code Redemption
+
+on:
+  repository_dispatch:
+    types: [redeem-queue]
+  workflow_dispatch:
+
+jobs:
+  redeem:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: topheroes-store
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install
+      - name: Redeem pending accounts
+        env:
+          APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
+          APPS_SCRIPT_KEY: ${{ secrets.APPS_SCRIPT_KEY }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: node features/monitor/redeem-queue.mjs
+      - name: Save redemption progress
+        if: always()
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add redemption_progress.json
+          if ! git diff --staged --quiet; then
+            git commit -m "Update gift code redemption progress"
+            git pull --rebase
+            git push
+          fi

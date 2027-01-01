@@ -11,6 +11,9 @@ on:
 jobs:
   redeem:
     runs-on: ubuntu-latest
+    concurrency:
+      group: topheroes-store
+      cancel-in-progress: false
     steps:
       - name: Checkout
         uses: actions/checkout@v4

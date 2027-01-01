@@ -12,6 +12,9 @@ on:
 jobs:
   sign-in:
     runs-on: ubuntu-latest
+    concurrency:
+      group: topheroes-store
+      cancel-in-progress: false
 
     steps:
       - name: Checkout

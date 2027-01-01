@@ -20,7 +20,8 @@ export function extractGiftCodes(content) {
   if (!CODE_CONTEXT.test(content)) return [];
   const matches = [];
   const add = (value, position) => {
-    if (value && !/^(?:locked|comingsoon|pending|unreleased)$/i.test(value)) {
+    if (value && !/^(?:locked|comingsoon|pending|unreleased)$/i.test(value) &&
+        !/^[A-Z][a-z]+$/.test(value)) {
       matches.push({ code: value.trim(), position });
     }
   };
