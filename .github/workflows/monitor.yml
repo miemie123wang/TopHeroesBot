@@ -10,42 +10,50 @@ on:
         required: false
         type: string
 
-concurrency:
-  group: gift-code-monitor
-  cancel-in-progress: false
-
 jobs:
-  check:
+  scan:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
+    concurrency:
+      group: gift-code-scan
+      cancel-in-progress: false
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - run: npm install
 
-      - name: Check and redeem
+      - name: Scan and queue codes
         env:
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-          APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
-          APPS_SCRIPT_KEY: ${{ secrets.APPS_SCRIPT_KEY }}
           MANUAL_CODE: ${{ github.event.inputs.code }}
         run: node features/monitor/monitor.mjs
 
-      - name: Save last message ID
-        if: ${{ always() }}
+      - name: Save scan state
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add last_message_id.txt
-          git diff --staged --quiet || git commit -m "Update last message ID"
-          git pull --rebase
-          git push
+          git add last_message_id.txt pending_codes.json
+          if ! git diff --staged --quiet; then
+            git commit -m "Update gift code scan state"
+            git pull --rebase
+            git push
+          fi
+
+      - name: Start resumable redemption
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${{ github.api_url }}/repos/${{ github.repository }}/dispatches" \
+            -d '{"event_type":"redeem-queue"}'
