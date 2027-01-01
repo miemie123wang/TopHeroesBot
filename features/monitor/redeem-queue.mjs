@@ -39,7 +39,8 @@ async function main() {
     ? queue.find(item => item.code === resumeCode)
     : queue.find(item => {
         const status = progress[item.code]?.status;
-        return !["completed", "invalid", "paused"].includes(status);
+        const cooling = Date.parse(progress[item.code]?.retryAt || "") > Date.now();
+        return !["completed", "invalid", "paused"].includes(status) && !cooling;
       });
   if (!pending) {
     console.log("沒有待處理兌換碼");
