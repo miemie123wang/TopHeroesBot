@@ -1,13 +1,11 @@
 import { readFileSync, writeFileSync, existsSync } from "fs";
 
 import { env } from "../../core/config.mjs";
-import { fetchApprovedUids } from "../../core/sheet.mjs";
 import {
   DiscordApiError,
   fetchDiscordJson,
   sendDiscord
 } from "../../core/discord.mjs";
-import { redeemAllUids } from "../redeem/redeem-service.mjs";
 import { extractGiftCodes, isRollingAnnouncement, messageText } from "./gift-code-parser.mjs";
 import { initialDailyAnnouncements, restoreDailyAnnouncements, shouldCheckAnnouncement, findTargetMessage, latestDailyCode, markDailyCodeRead, notePreviouslyProcessedCode } from "./daily-announcement.mjs";
 
@@ -314,6 +312,15 @@ function printMonitorSummary(metrics) {
   console.log(`Elapsed: ${elapsedSeconds}s`);
 }
 
+const QUEUE_FILE = "pending_codes.json";
+
+function loadQueue() {
+  if (!existsSync(QUEUE_FILE)) return [];
+  const parsed = JSON.parse(readFileSync(QUEUE_FILE, "utf-8"));
+  if (!Array.isArray(parsed)) throw new Error("pending_codes.json 格式错误");
+  return parsed;
+}
+
 async function main() {
   const metrics = createMetrics();
   const state = loadState();
@@ -329,130 +336,46 @@ async function main() {
     const isManual = codes.length > 0;
 
     if (isManual) {
-      console.log(`使用手動輸入兌換碼: ${codes.join(", ")}`);
       metrics.codesFound = codes.length;
     } else {
       console.log("檢查 Discord 頻道...");
-
       dailyCodesByMessage = await checkDailyAnnouncements(state, metrics);
-      const scanResult = await checkDiscordChannels(state, metrics);
-      Object.assign(dailyCodesByMessage, scanResult.dailyCodesByMessage);
+      const scan = await checkDiscordChannels(state, metrics);
+      Object.assign(dailyCodesByMessage, scan.dailyCodesByMessage);
       codes = [
         ...Object.values(dailyCodesByMessage).flat().filter(code => !state.processedCodes[code]),
-        ...scanResult.foundCodes
+        ...scan.foundCodes
       ];
-      pendingChannelIds = scanResult.pendingChannelIds;
+      pendingChannelIds = scan.pendingChannelIds;
     }
 
-    // 手動輸入視為明確重試，不受歷史去重限制。
     codes = dedupeCodes(codes, state.processedCodes, metrics, isManual);
-
-    if (!codes.length) {
-      console.log("沒有新的 code");
-      state.channels = { ...state.channels, ...pendingChannelIds };
-      saveState(state);
-      return;
-    }
-
-    console.log("發現 code，從 Google Sheet 獲取已 Approved 的 UID...");
-    const uids = await fetchApprovedUids();
-
-    if (uids.length === 0) {
-      console.log("沒有已 Approved 的 UID，保留游標以便下次重試");
-      return;
-    }
-
-    console.log(`找到 ${uids.length} 個已 Approved 的帳號`);
+    const queue = loadQueue();
+    const queued = new Set(queue.map(item => item.code));
 
     for (const code of codes) {
-      console.log(`開始為 ${uids.length} 個帳號兌換: ${code}`);
-
-      const result = await redeemAllUids(code, uids, {
-        validateFirst: true,
-        concurrency: Number(process.env.REDEEM_CONCURRENCY || 2),
-        staggerMs: Number(process.env.REDEEM_STAGGER_MS || 2000),
-        firstRedeemOptions: {
-          indent: "  ",
-          loginOptions: { device: "mobile" },
-          loginDelayMin: 1000,
-          loginDelayMax: 2500
-        },
-        redeemOptions: {
-          indent: "  ",
-          loginOptions: { device: "mobile" },
-          loginDelayMin: 1000,
-          loginDelayMax: 2500
-        },
-        beforeStart: async () => {
-          await sendNotification(`🎁 發現兌換碼：\`${code}\`\n正在嘗試網頁兌換，請稍候...`);
-        },
-        onFirstFailure: async ({ result: firstResult, codeWide }) => {
-          if (codeWide) {
-            await sendNotification(
-              `⛔ \`${code}\` 為全局無效碼，已停止後續帳號。\n原因：${firstResult.message}`
-            );
-            return;
-          }
-
-          console.log(`首個帳號為帳號級失敗，繼續其他帳號：${firstResult.message}`);
-        },
-        afterComplete: async ({ summary }) => {
-          const time = new Date().toLocaleString("zh-CN", {
-            timeZone: "America/Toronto"
-          });
-
-          const status = summary.stoppedEarly
-            ? "⚠️ 網頁碼兌換提前停止"
-            : "✅ 網頁碼兌換完成";
-
-          await sendNotification(
-            `${status}！\n` +
-              `碼：\`${code}\`\n` +
-              `成功：${summary.success}\n` +
-              `失敗：${summary.failed}\n` +
-              `跳過：${summary.skipped}\n` +
-              `已嘗試：${summary.attempted}/${summary.total}\n` +
-              `時間：${time}`
-          );
-          console.log("兌換流程完成 ✓");
-        }
-      });
-
-      metrics.codesProcessed += 1;
-      metrics.redemptionSuccesses += result.success;
-      metrics.accountFailures += result.results.filter(
-        item => !item.success && !item.skipped && item.scope === "account"
-      ).length;
-
-      if (result.stoppedEarly && result.stopResult?.scope === "global") {
-        metrics.globalFailures += 1;
+      if (!queued.has(code)) {
+        queue.push({ code, detectedAt: new Date().toISOString() });
+        queued.add(code);
+        console.log(`兌換碼已入列: ${code}`);
       }
-
       state.processedCodes[code] = {
         processedAt: new Date().toISOString(),
-        status:
-          result.stoppedEarly && result.stopResult?.scope === "global"
-            ? `global:${result.stopResult.code}`
-            : "completed",
-        success: result.success,
-        failed: result.failed
+        status: "queued"
       };
       markDailyCodeRead(state, dailyCodesByMessage, code);
-      saveState(state);
     }
 
-    // 所有找到的新 code 都完成處理後，才提交本次成功掃描的頻道游標。
     state.channels = { ...state.channels, ...pendingChannelIds };
     saveState(state);
+    writeFileSync(QUEUE_FILE, `${JSON.stringify(queue, null, 2)}\n`);
+    console.log(`掃描完成；新碼 ${codes.length}，待處理隊列 ${queue.length}`);
   } catch (error) {
     const message = describeDiscordError(error);
     console.error(`🚨 Monitor 中止: ${message}`);
-
     if (error instanceof DiscordApiError) {
-      if (metrics.discordErrors === 0) metrics.discordErrors += 1;
-      await sendNotification(`🚨 Discord Monitor 失敗\n${message}\n請檢查 DISCORD_TOKEN 與頻道權限。`);
+      await sendNotification(`🚨 Discord Monitor 失敗\n${message}`);
     }
-
     process.exitCode = 1;
   } finally {
     printMonitorSummary(metrics);
