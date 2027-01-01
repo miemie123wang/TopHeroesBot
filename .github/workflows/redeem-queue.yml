@@ -4,6 +4,11 @@ on:
   repository_dispatch:
     types: [redeem-queue]
   workflow_dispatch:
+    inputs:
+      resume_code:
+        description: '手動恢復因持續限流而暫停的兌換碼'
+        required: false
+        type: string
 
 jobs:
   redeem:
@@ -24,6 +29,7 @@ jobs:
           APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
           APPS_SCRIPT_KEY: ${{ secrets.APPS_SCRIPT_KEY }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          REDEEM_RESUME_CODE: ${{ inputs.resume_code }}
         run: node features/monitor/redeem-queue.mjs
       - name: Save redemption progress
         if: always()
